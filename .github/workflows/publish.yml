@@ -1,0 +1,53 @@
+name: Github Actions Practice
+on:
+  push:
+    branches:
+      - main
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: "pip"
+      - run: pip install -r requirements.txt && ruff check app.py test_app.py
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: "pip"
+      - run: pip install -r requirements.txt && pytest -q --junitxml=report.xml
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: junitxml-report
+          path: report.xml
+          retention-days: 7
+
+  build:
+    needs: [lint, test]
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          echo "SHORT_SHA=${SHORT_SHA}" >> "${GITHUB_ENV}"
+      # - run: echo "SHORT_SHA=${GITHUB_SHA:0:7}" >> "${GITHUB_ENV}"
+      - run: docker info
+      - env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | docker login "ghcr.io" -u "${GITHUB_ACTOR}" --password-stdin
+      - run: docker build --pull -t "ghcr.io/${GITHUB_REPOSITORY,,}:$SHORT_SHA" -t "ghcr.io/${GITHUB_REPOSITORY,,}:latest" .
+      - run: docker push "ghcr.io/${GITHUB_REPOSITORY,,}:$SHORT_SHA" && docker push "ghcr.io/${GITHUB_REPOSITORY,,}:latest"
